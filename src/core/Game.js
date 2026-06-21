@@ -2,19 +2,20 @@ import { Board } from './Board.js';
 import { PieceBag } from './PieceBag.js';
 import { ScoreManager } from './ScoreManager.js';
 import { COLORS } from '../utils/Constants.js';
+import { SoundManager } from '../utils/SoundManager.js';
 
 export class Game {
     constructor() {
         this.board = new Board();
         this.pieceBag = new PieceBag();
         this.scoreManager = new ScoreManager();
+        this.soundManager = new SoundManager();
         
-        // UI components will be injected by main.js
         this.renderer = null;
         this.dragDrop = null;
         this.effects = null;
         
-        this.tray = []; // Array of 3 Pieces (or null if used)
+        this.tray = [];
     }
 
     init(renderer, dragDrop, effects) {
@@ -33,40 +34,43 @@ export class Game {
 
     _generateNewTray() {
         this.tray = this.pieceBag.generateSet();
-        // Fixed: Callback now receives sourceEl as fourth parameter
         this.renderer.renderTray(this.tray, (e, piece, index, sourceEl) => {
             this.dragDrop.startDrag(e, piece, index, sourceEl);
         });
     }
 
     handleDrop(piece, trayIndex, row, col) {
-        // 1. Place on board
         this.board.place(piece, row, col);
-        this.scoreManager.addPlacement(piece.getBlocks().length);
+        const placementResult = this.scoreManager.addPlacement(piece.getBlocks().length);
         this.renderer.renderBoard(this.board.grid);
+        this._updateUI();
         
-        // 2. Mark piece as used in tray
+        // Play placement sound
+        this.soundManager.play('place');
+        
+        if (placementResult.isNewHighScore) {
+            this.renderer.showMilestone('NEW HIGH SCORE');
+            this.soundManager.play('milestone');
+        }
+        
         this.tray[trayIndex] = null;
-        // Fixed: Callback now receives sourceEl as fourth parameter
         this.renderer.renderTray(this.tray, (e, p, i, sourceEl) => {
             this.dragDrop.startDrag(e, p, i, sourceEl);
         });
 
-        // 3. Check for line clears
         const { rows, cols } = this.board.checkAndClearLines();
         const totalLines = rows.length + cols.length;
 
         if (totalLines > 0) {
             this._handleClears(rows, cols);
         } else {
-            this.scoreManager.addClear(0); // Reset combo
+            this.scoreManager.addClear(0);
             this._updateUI();
             this._checkNextTurn();
         }
     }
 
     _handleClears(rows, cols) {
-        // Trigger visual effects
         const cells = this.renderer.boardEl.children;
         const toClearEls = [];
         
@@ -77,14 +81,49 @@ export class Game {
             for (let r = 0; r < 8; r++) toClearEls.push(cells[r * 8 + c]);
         });
 
-        // Pick a random color from the cleared blocks for particles
         const randomColor = COLORS[Object.keys(COLORS)[Math.floor(Math.random() * Object.keys(COLORS).length)]].main;
-        this.effects.explodeAtCells(toClearEls, randomColor);
+        
+        // Enhanced particle explosion (now optimized)
+        const intensity = Math.min(rows.length + cols.length, 4);
+        for (let i = 0; i < intensity; i++) {
+            this.effects.explodeAtCells(toClearEls, randomColor);
+        }
 
-        // Animate and update logic after delay
+        // Play clear sound
+        this.soundManager.play('clear');
+
+        // Screen shake for big clears
+        if (rows.length + cols.length >= 2) {
+            this.renderer.shakeScreen();
+        }
+
+        // Show floating score at the center of cleared lines
+        const boardRect = this.renderer.boardEl.getBoundingClientRect();
+        const centerX = boardRect.left + boardRect.width / 2;
+        const centerY = boardRect.top + boardRect.height / 2;
+
         this.renderer.animateClear(rows, cols, () => {
             this.board.clearLines(rows, cols);
-            this.scoreManager.addClear(rows.length + cols.length);
+            const clearResult = this.scoreManager.addClear(rows.length + cols.length);
+            
+            // Show floating score
+            this.renderer.showFloatingScore(clearResult.points, centerX, centerY);
+            
+            // Show combo notification and play combo sound
+            if (clearResult.combo >= 2) {
+                this.renderer.showCombo(clearResult.combo);
+                this.renderer.changeTheme(clearResult.combo);
+                this.soundManager.play('combo');
+            }
+            
+            // Show milestone notification
+            if (clearResult.milestone) {
+                setTimeout(() => {
+                    this.renderer.showMilestone(clearResult.milestone);
+                    this.soundManager.play('milestone');
+                }, 400);
+            }
+            
             this.renderer.renderBoard(this.board.grid);
             this._updateUI();
             this._checkNextTurn();
@@ -92,12 +131,10 @@ export class Game {
     }
 
     _checkNextTurn() {
-        // If tray is empty, generate new pieces
         if (this.tray.every(p => p === null)) {
             this._generateNewTray();
         }
 
-        // Check Game Over
         const availablePieces = this.tray.filter(p => p !== null);
         if (!this.board.canPlaceAnyPiece(availablePieces)) {
             setTimeout(() => this._gameOver(), 300);
@@ -105,6 +142,7 @@ export class Game {
     }
 
     _gameOver() {
+        this.soundManager.play('gameOver');
         this.renderer.showGameOver(this.scoreManager.score, () => this.start());
     }
 

@@ -4,12 +4,16 @@ import { getBlockStyle } from '../utils/MathUtils.js';
 export class Renderer {
     constructor() {
         this.boardEl = document.getElementById('board');
+        this.boardWrapper = document.getElementById('board-wrapper');
         this.trayEl = document.getElementById('tray');
         this.scoreEl = document.getElementById('score');
         this.highScoreEl = document.getElementById('high-score');
         this.overlayEl = document.getElementById('game-over-overlay');
         this.finalScoreEl = document.getElementById('final-score');
         this.restartBtn = document.getElementById('restart-btn');
+        this.comboDisplay = document.getElementById('combo-display');
+        this.logo = document.querySelector('.logo');
+        this.scoreBox = document.querySelector('.score-box');
         
         this._initBoard();
     }
@@ -34,7 +38,6 @@ export class Renderer {
                 const cell = cells[r * GRID_SIZE + c];
                 const colorKey = grid[r][c];
                 
-                // Clear existing block
                 cell.innerHTML = '';
                 cell.className = 'cell'; 
                 
@@ -52,7 +55,6 @@ export class Renderer {
         this.trayEl.innerHTML = '';
         pieces.forEach((piece, index) => {
             if (!piece) {
-                // Placeholder for used piece to maintain flex layout
                 const placeholder = document.createElement('div');
                 placeholder.className = 'tray-piece used';
                 this.trayEl.appendChild(placeholder);
@@ -76,7 +78,6 @@ export class Renderer {
                 });
             });
 
-            // Fixed: Pass the numeric index as the third parameter
             pieceEl.addEventListener('pointerdown', (e) => onPieceSelect(e, piece, index, pieceEl));
             this.trayEl.appendChild(pieceEl);
         });
@@ -128,8 +129,78 @@ export class Renderer {
     }
 
     updateScore(score, highScore) {
+        const oldScore = parseInt(this.scoreEl.textContent);
         this.scoreEl.textContent = score;
         this.highScoreEl.textContent = highScore;
+        
+        if (score > oldScore) {
+            this.scoreBox.classList.add('score-up');
+            setTimeout(() => this.scoreBox.classList.remove('score-up'), 400);
+        }
+    }
+
+    showCombo(combo) {
+        if (combo < 2) return;
+        
+        const messages = {
+            2: 'COMBO x2!',
+            3: 'AMAZING!',
+            4: 'INCREDIBLE!',
+            5: 'UNSTOPPABLE!',
+            6: 'LEGENDARY!'
+        };
+        
+        const message = messages[Math.min(combo, 6)] || `COMBO x${combo}!`;
+        this.comboDisplay.textContent = message;
+        this.comboDisplay.classList.remove('show');
+        void this.comboDisplay.offsetWidth; // Force reflow
+        this.comboDisplay.classList.add('show');
+        
+        setTimeout(() => this.comboDisplay.classList.remove('show'), 1200);
+    }
+
+    showMilestone(milestone) {
+        this.logo.classList.add('celebrate');
+        setTimeout(() => this.logo.classList.remove('celebrate'), 600);
+        
+        this.comboDisplay.textContent = `🎉 ${milestone} POINTS! 🎉`;
+        this.comboDisplay.classList.remove('show');
+        void this.comboDisplay.offsetWidth;
+        this.comboDisplay.classList.add('show');
+        
+        setTimeout(() => this.comboDisplay.classList.remove('show'), 1200);
+    }
+
+    shakeScreen() {
+        this.boardWrapper.classList.add('shake');
+        setTimeout(() => this.boardWrapper.classList.remove('shake'), 400);
+    }
+
+    showFloatingScore(points, x, y) {
+        const scoreEl = document.createElement('div');
+        scoreEl.className = 'floating-score';
+        scoreEl.textContent = `+${points}`;
+        scoreEl.style.left = `${x}px`;
+        scoreEl.style.top = `${y}px`;
+        document.body.appendChild(scoreEl);
+        
+        setTimeout(() => scoreEl.remove(), 1000);
+    }
+
+    changeTheme(combo) {
+        const themes = [
+            '#0f172a', // Default dark blue
+            '#1e1b4b', // Deep purple
+            '#312e81', // Indigo
+            '#4c1d95', // Violet
+            '#581c87', // Purple
+            '#701a75', // Fuchsia
+            '#831843', // Pink
+            '#9f1239', // Rose
+        ];
+        
+        const themeIndex = Math.min(combo, themes.length - 1);
+        document.body.style.backgroundColor = themes[themeIndex];
     }
 
     showGameOver(score, onRestart) {
@@ -137,6 +208,7 @@ export class Renderer {
         this.overlayEl.classList.remove('hidden');
         this.restartBtn.onclick = () => {
             this.overlayEl.classList.add('hidden');
+            document.body.style.backgroundColor = '#0f172a'; // Reset theme
             onRestart();
         };
     }
