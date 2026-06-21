@@ -1,5 +1,5 @@
 import { COLORS } from '../utils/Constants.js';
-import { calculateGridCoords, getBlockStyle } from '../utils/MathUtils.js';
+import { getBlockStyle } from '../utils/MathUtils.js';
 
 export class DragDrop {
     constructor(game) {
@@ -11,8 +11,9 @@ export class DragDrop {
         this.sourceEl = null;
         this.isDragging = false;
         
-        // Offset to lift the piece above the finger on mobile
-        this.dragOffsetY = -60; 
+        // Offsets to track exactly which block inside the piece the user touched
+        this.touchOffsetX = 0;
+        this.touchOffsetY = 0;
 
         this._bindEvents();
     }
@@ -31,6 +32,11 @@ export class DragDrop {
         this.sourceEl = sourceEl;
         
         sourceEl.style.opacity = '0.3';
+
+        // Calculate the exact pixel offset from the top-left of the piece to the user's finger
+        const sourceRect = sourceEl.getBoundingClientRect();
+        this.touchOffsetX = e.clientX - sourceRect.left;
+        this.touchOffsetY = e.clientY - sourceRect.top;
 
         // Create floating clone
         this.floatingEl = document.createElement('div');
@@ -59,8 +65,7 @@ export class DragDrop {
         
         this._updatePosition(e.clientX, e.clientY);
         
-        const boardRect = this.boardEl.getBoundingClientRect();
-        const { row, col } = calculateGridCoords(e.clientX, e.clientY, boardRect, this.dragOffsetY);
+        const { row, col } = this._calculateGridCoords(e.clientX, e.clientY);
         
         const isValid = this.game.board.canPlace(this.currentPiece, row, col);
         this.game.renderer.renderGhost(this.game.board, this.currentPiece, row, col, isValid);
@@ -70,15 +75,14 @@ export class DragDrop {
         if (!this.isDragging) return;
         this.isDragging = false;
 
-        const boardRect = this.boardEl.getBoundingClientRect();
-        const { row, col } = calculateGridCoords(e.clientX, e.clientY, boardRect, this.dragOffsetY);
+        const { row, col } = this._calculateGridCoords(e.clientX, e.clientY);
         
         const isValid = this.game.board.canPlace(this.currentPiece, row, col);
 
         if (isValid) {
             this.game.handleDrop(this.currentPiece, this.currentPieceIndex, row, col);
         } else {
-            // Snap back
+            // Snap back to tray
             if (this.sourceEl) this.sourceEl.style.opacity = '1';
         }
 
@@ -93,9 +97,40 @@ export class DragDrop {
 
     _updatePosition(x, y) {
         if (!this.floatingEl) return;
-        // Center the floating piece on the finger, but shifted up by dragOffsetY
-        const rect = this.floatingEl.getBoundingClientRect();
-        this.floatingEl.style.left = `${x - rect.width / 2}px`;
-        this.floatingEl.style.top = `${y - rect.height / 2 + this.dragOffsetY}px`;
+        
+        const boardRect = this.boardEl.getBoundingClientRect();
+        const gap = 4; // Must match CSS --board-gap
+        const cellSize = (boardRect.width - gap * 7) / 8;
+        
+        // 1. Calculate which grid cell the piece should snap to based on finger position
+        const { row, col } = this._calculateGridCoords(x, y);
+        
+        // 2. Calculate the exact pixel coordinates of that target grid cell on the screen
+        const targetLeft = boardRect.left + col * (cellSize + gap);
+        const targetTop = boardRect.top + row * (cellSize + gap);
+        
+        // 3. MAGNETIC SNAP: Force the floating piece to align perfectly with the grid pixels
+        this.floatingEl.style.left = `${targetLeft}px`;
+        this.floatingEl.style.top = `${targetTop}px`;
+    }
+
+    _calculateGridCoords(clientX, clientY) {
+        const boardRect = this.boardEl.getBoundingClientRect();
+        const gap = 4; // Must match CSS --board-gap
+        const cellSize = (boardRect.width - gap * 7) / 8;
+        
+        // Calculate where the top-left of the piece WOULD BE if it freely followed the finger
+        const floatingLeft = clientX - this.touchOffsetX;
+        const floatingTop = clientY - this.touchOffsetY;
+        
+        // Calculate relative position to the board
+        const relX = floatingLeft - boardRect.left;
+        const relY = floatingTop - boardRect.top;
+        
+        // Calculate grid coordinates (Math.floor handles the gaps between cells perfectly)
+        const col = Math.floor((relX + gap / 2) / (cellSize + gap));
+        const row = Math.floor((relY + gap / 2) / (cellSize + gap));
+        
+        return { row, col };
     }
 }
